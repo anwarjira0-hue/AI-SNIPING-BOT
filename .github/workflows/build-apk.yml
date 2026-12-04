@@ -1,0 +1,82 @@
+name: Build Android Release APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build AI SCALPING BOT Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Install Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter dependencies
+        working-directory: flutter_app
+        run: flutter pub get
+
+      - name: Generate Android wrapper files if missing
+        working-directory: flutter_app
+        run: |
+          if [ ! -f android/gradlew ]; then
+            mkdir -p /tmp/flutter_android_bootstrap
+            flutter create --platforms=android --org com.aiscalpingbot --project-name ai_scalping_bot /tmp/flutter_android_bootstrap
+            cp /tmp/flutter_android_bootstrap/android/gradlew android/gradlew
+            cp /tmp/flutter_android_bootstrap/android/gradlew.bat android/gradlew.bat
+            mkdir -p android/gradle/wrapper
+            cp /tmp/flutter_android_bootstrap/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
+            chmod +x android/gradlew
+          fi
+
+      - name: Analyze Dart code
+        working-directory: flutter_app
+        run: flutter analyze
+
+      - name: Build Release APK
+        working-directory: flutter_app
+        run: flutter build apk --release --dart-define=API_BASE_URL=${{ vars.API_BASE_URL || 'https://ais-pre-ytm4wu3rb6ntgmjhaq5rry-90540889652.europe-west3.run.app' }}
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-scalping-bot-release-apk
+          path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
+      - name: Send Release APK Notification to Email
+        if: ${{ secrets.SMTP_USERNAME != '' && secrets.SMTP_PASSWORD != '' }}
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "AI SCALPING BOT - Release APK Qophaa'eera"
+          to: anwarjira0@gmail.com
+          from: "GitHub Actions <${{ secrets.SMTP_USERNAME }}>"
+          body: |
+            Akkam jirtu!
+
+            APK haaraan AI SCALPING BOT milkaa'inaan ijaarameera.
+            GitHub Actions irraa buufachuu dandeessu:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          attachments: flutter_app/build/app/outputs/flutter-apk/app-release.apk

@@ -1,0 +1,6 @@
+{
+  "name": "AI Scalping Bot",
+  "description": "Black-and-gold AI-assisted XAUUSD & BTCUSD scalping terminal with live candlestick charts, risk management, demo simulator, and Flutter Android build.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
