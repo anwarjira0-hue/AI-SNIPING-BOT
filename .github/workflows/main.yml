@@ -1,0 +1,2895 @@
+#!/usr/bin/env bash
+set -e
+
+mkdir -p .github/workflows
+mkdir -p flutter_app/android/app/src/main/kotlin/com/aiscalpingbot/app
+mkdir -p flutter_app/android/app/src/main/res/values
+mkdir -p flutter_app/android/app/src/main/res/values-night
+mkdir -p flutter_app/android/app/src/main/res/drawable
+mkdir -p flutter_app/android/app/src/main/res/drawable-v21
+mkdir -p flutter_app/android/app/src/main/res/mipmap-anydpi-v26
+mkdir -p flutter_app/android/gradle/wrapper
+mkdir -p flutter_app/lib/l10n
+mkdir -p flutter_app/lib/models
+mkdir -p flutter_app/lib/providers
+mkdir -p flutter_app/lib/screens
+mkdir -p flutter_app/lib/services
+mkdir -p flutter_app/lib/theme
+mkdir -p flutter_app/lib/widgets
+
+# === .github/workflows/build-apk.yml ===
+cat <<'EOF' > .github/workflows/build-apk.yml
+name: Build Android Release APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Build AI SCALPING BOT Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Install Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter dependencies
+        working-directory: flutter_app
+        run: flutter pub get
+
+      - name: Generate Android wrapper files if missing
+        working-directory: flutter_app
+        run: |
+          if [ ! -f android/gradlew ]; then
+            mkdir -p /tmp/flutter_android_bootstrap
+            flutter create --platforms=android --org com.aiscalpingbot --project-name ai_scalping_bot /tmp/flutter_android_bootstrap
+            cp /tmp/flutter_android_bootstrap/android/gradlew android/gradlew
+            cp /tmp/flutter_android_bootstrap/android/gradlew.bat android/gradlew.bat
+            mkdir -p android/gradle/wrapper
+            cp /tmp/flutter_android_bootstrap/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
+            chmod +x android/gradlew
+          fi
+
+      - name: Analyze Dart code
+        working-directory: flutter_app
+        run: flutter analyze
+
+      - name: Build Release APK
+        working-directory: flutter_app
+        run: flutter build apk --release --dart-define=API_BASE_URL=${{ vars.API_BASE_URL || 'https://ais-pre-ytm4wu3rb6ntgmjhaq5rry-90540889652.europe-west3.run.app' }}
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-scalping-bot-release-apk
+          path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
+      - name: Send Release APK Notification to Email
+        if: ${{ secrets.SMTP_USERNAME != '' && secrets.SMTP_PASSWORD != '' }}
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "AI SCALPING BOT - Release APK Qophaa'eera"
+          to: anwarjira0@gmail.com
+          from: "GitHub Actions <${{ secrets.SMTP_USERNAME }}>"
+          body: |
+            Akkam jirtu!
+
+            APK haaraan AI SCALPING BOT milkaa'inaan ijaarameera.
+            GitHub Actions irraa buufachuu dandeessu:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          attachments: flutter_app/build/app/outputs/flutter-apk/app-release.apk
+EOF
+
+# === flutter_app/pubspec.yaml ===
+cat <<'EOF' > flutter_app/pubspec.yaml
+name: ai_scalping_bot
+description: AI Scalping Bot - Premium Black & Gold Android Trading Application for XAUUSD and BTCUSD.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  provider: ^6.1.2
+  flutter_secure_storage: ^9.2.2
+  shared_preferences: ^2.3.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+EOF
+
+# === flutter_app/analysis_options.yaml ===
+cat <<'EOF' > flutter_app/analysis_options.yaml
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    prefer_const_constructors: true
+    prefer_const_literals_to_create_immutables: true
+    avoid_print: true
+EOF
+
+# === flutter_app/android/build.gradle ===
+cat <<'EOF' > flutter_app/android/build.gradle
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.buildDir = "../build"
+subprojects {
+    project.buildDir = "${rootProject.buildDir}/${project.name}"
+}
+subprojects {
+    project.evaluationDependsOn(":app")
+}
+
+tasks.register("clean", Delete) {
+    delete rootProject.buildDir
+}
+EOF
+
+# === flutter_app/android/settings.gradle ===
+cat <<'EOF' > flutter_app/android/settings.gradle
+pluginManagement {
+    def flutterSdkPath = {
+        def properties = new Properties()
+        file("local.properties").withInputStream { properties.load(it) }
+        def flutterSdkPath = properties.getProperty("flutter.sdk")
+        assert flutterSdkPath != null, "flutter.sdk not set in local.properties"
+        return flutterSdkPath
+    }()
+
+    includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
+
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+plugins {
+    id "dev.flutter.flutter-plugin-loader" version "1.0.0"
+    id "com.android.application" version "8.3.2" apply false
+    id "org.jetbrains.kotlin.android" version "1.9.24" apply false
+}
+
+include ":app"
+EOF
+
+# === flutter_app/android/gradle.properties ===
+cat <<'EOF' > flutter_app/android/gradle.properties
+org.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=2G -XX:+HeapDumpOnOutOfMemoryError
+android.useAndroidX=true
+android.enableJetifier=true
+EOF
+
+# === flutter_app/android/gradle/wrapper/gradle-wrapper.properties ===
+cat <<'EOF' > flutter_app/android/gradle/wrapper/gradle-wrapper.properties
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.5-all.zip
+EOF
+
+# === flutter_app/android/app/build.gradle ===
+cat <<'EOF' > flutter_app/android/app/build.gradle
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+android {
+    namespace = "com.aiscalpingbot.app"
+    compileSdk = 34
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    defaultConfig {
+        applicationId = "com.aiscalpingbot.app"
+        minSdk = 23
+        targetSdk = 34
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.debug
+            minifyEnabled = false
+            shrinkResources = false
+        }
+    }
+}
+
+flutter {
+    source = "../.."
+}
+EOF
+
+# === flutter_app/android/app/src/main/AndroidManifest.xml ===
+cat <<'EOF' > flutter_app/android/app/src/main/AndroidManifest.xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:label="AI SCALPING BOT"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="false"
+        android:allowBackup="false">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+</manifest>
+EOF
+
+# === flutter_app/android/app/src/main/kotlin/com/aiscalpingbot/app/MainActivity.kt ===
+cat <<'EOF' > flutter_app/android/app/src/main/kotlin/com/aiscalpingbot/app/MainActivity.kt
+package com.aiscalpingbot.app
+
+import io.flutter.embedding.android.FlutterActivity
+
+class MainActivity : FlutterActivity()
+EOF
+
+# === Android XML Resources ===
+cat <<'EOF' > flutter_app/android/app/src/main/res/values/colors.xml
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#070709</color>
+    <color name="brand_gold">#D4AF37</color>
+</resources>
+EOF
+
+cat <<'EOF' > flutter_app/android/app/src/main/res/values/styles.xml
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">?android:colorBackground</item>
+    </style>
+</resources>
+EOF
+
+cat <<'EOF' > flutter_app/android/app/src/main/res/values-night/styles.xml
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">?android:colorBackground</item>
+    </style>
+</resources>
+EOF
+
+cat <<'EOF' > flutter_app/android/app/src/main/res/drawable/launch_background.xml
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/ic_launcher_background" />
+</layer-list>
+EOF
+
+cat <<'EOF' > flutter_app/android/app/src/main/res/drawable-v21/launch_background.xml
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/ic_launcher_background" />
+</layer-list>
+EOF
+
+cat <<'EOF' > flutter_app/android/app/src/main/res/drawable/ic_launcher_foreground.xml
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#D4AF37"
+        android:pathData="M34,68 L42,68 L42,46 L34,46 Z M50,74 L58,74 L58,34 L50,34 Z M66,62 L74,62 L74,40 L66,40 Z" />
+    <path
+        android:fillColor="#F3D882"
+        android:pathData="M37,38 L39,38 L39,74 L37,74 Z M53,28 L55,28 L55,80 L53,80 Z M69,32 L71,32 L71,70 L69,70 Z" />
+</vector>
+EOF
+
+cat <<'EOF' > flutter_app/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+EOF
+
+# === flutter_app/lib/theme/app_theme.dart ===
+cat <<'EOF' > flutter_app/lib/theme/app_theme.dart
+import 'package:flutter/material.dart';
+
+class AppTheme {
+  static const Color obsidian = Color(0xFF070709);
+  static const Color carbon = Color(0xFF111216);
+  static const Color graphite = Color(0xFF181A20);
+  static const Color gold = Color(0xFFD4AF37);
+  static const Color lightGold = Color(0xFFF3D882);
+  static const Color ivory = Color(0xFFF5F2EA);
+  static const Color muted = Color(0xFF9CA3AF);
+  static const Color emerald = Color(0xFF10B981);
+  static const Color crimson = Color(0xFFEF4444);
+
+  static ThemeData buildDarkTheme() {
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: obsidian,
+      colorScheme: const ColorScheme.dark(
+        primary: gold,
+        onPrimary: obsidian,
+        secondary: lightGold,
+        onSecondary: obsidian,
+        surface: carbon,
+        onSurface: ivory,
+        error: crimson,
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Color(0xFF090A0D),
+        foregroundColor: ivory,
+        elevation: 0,
+        centerTitle: false,
+      ),
+      cardTheme: CardThemeData(
+        color: carbon,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: gold.withOpacity(0.22)),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFF090A0D),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: gold.withOpacity(0.22)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: gold.withOpacity(0.18)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: gold, width: 1.5),
+        ),
+      ),
+    );
+  }
+}
+EOF
+
+# === flutter_app/lib/l10n/app_strings.dart ===
+cat <<'EOF' > flutter_app/lib/l10n/app_strings.dart
+class AppStrings {
+  static const Map<String, Map<String, String>> _values = {
+    'en': {
+      'appName': 'AI Scalping Bot',
+      'signIn': 'Sign In',
+      'createAccount': 'Create Account',
+      'forgotPassword': 'Forgot Password',
+      'resetPassword': 'Reset Password',
+      'email': 'Email Address',
+      'password': 'Password',
+      'fullName': 'Full Name',
+      'terminal': 'Terminal',
+      'history': 'History',
+      'riskApi': 'Risk & API',
+      'settings': 'Settings',
+      'balance': 'Balance',
+      'equity': 'Equity',
+      'dailyPnl': 'Daily P&L',
+      'totalProfit': 'Total Profit',
+      'openTrades': 'Open Trades',
+      'winRate': 'Win Rate',
+      'market': 'Market',
+      'feed': 'Feed',
+      'connected': 'Connected',
+      'disconnected': 'Disconnected',
+      'aiSignal': 'AI Scalping Signal',
+      'autoTrading': 'Auto Trading',
+      'manualBuy': 'Manual BUY',
+      'manualSell': 'Manual SELL',
+      'closeAll': 'Close All',
+      'emergencyStop': 'Emergency STOP',
+      'demoMode': 'Demo Simulation',
+      'realMode': 'Real Account (Locked)',
+      'logout': 'Log Out',
+    },
+    'om': {
+      'appName': 'AI Scalping Bot',
+      'signIn': 'Seeni',
+      'createAccount': 'Herrega Haaraa Uumi',
+      'forgotPassword': 'Jecha Darbii Dagadhe',
+      'resetPassword': 'Jecha Darbii Haaromsi',
+      'email': 'Imeelii',
+      'password': 'Jecha Darbii',
+      'fullName': 'Maqaa Guutuu',
+      'terminal': 'Daldala',
+      'history': 'Seenaa',
+      'riskApi': 'Balaa & API',
+      'settings': 'Qindaaʼina',
+      'balance': 'Haftee Herregaa',
+      'equity': 'Qabeenya (Equity)',
+      'dailyPnl': 'Buʼaa/Kisaaraa Guyyaa',
+      'totalProfit': 'Buʼaa Waliigalaa',
+      'openTrades': 'Daldala Banaa',
+      'winRate': 'Sadarkaa Moʼichaa',
+      'market': 'Gabaa',
+      'feed': 'Walitti Hidhiinsa',
+      'connected': 'Walqabateera',
+      'disconnected': 'Addaan Citeera',
+      'aiSignal': 'Mallattoo AI Scalping',
+      'autoTrading': 'Daldala Ofummaa',
+      'manualBuy': 'Harkaan BUY',
+      'manualSell': 'Harkaan SELL',
+      'closeAll': 'Hunda Cufi',
+      'emergencyStop': 'DHAABBIINSAA HATATTAMAA',
+      'demoMode': 'Shaakala Demo',
+      'realMode': 'Herrega Dhugaa (Cufaa)',
+      'logout': 'Baʼi',
+    },
+  };
+
+  static String get(String lang, String key) {
+    return _values[lang]?[key] ?? _values['en']![key] ?? key;
+  }
+}
+EOF
+
+# === flutter_app/lib/models/trading_models.dart ===
+cat <<'EOF' > flutter_app/lib/models/trading_models.dart
+class UserProfile {
+  final String id;
+  final String name;
+  final String email;
+  final String preferredLanguage;
+  final bool soundNotifications;
+  final bool darkTheme;
+
+  UserProfile({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.preferredLanguage,
+    required this.soundNotifications,
+    required this.darkTheme,
+  });
+
+  factory UserProfile.fromJson(Map<String, dynamic> json) {
+    return UserProfile(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      preferredLanguage: json['preferredLanguage']?.toString() ?? 'en',
+      soundNotifications: json['soundNotifications'] != false,
+      darkTheme: json['darkTheme'] != false,
+    );
+  }
+}
+
+class MarketTicker {
+  final String symbol;
+  final double bid;
+  final double ask;
+  final double last;
+  final double spread;
+  final double? change24hPct;
+  final String source;
+  final String marketStatus;
+  final String connectionStatus;
+
+  MarketTicker({
+    required this.symbol,
+    required this.bid,
+    required this.ask,
+    required this.last,
+    required this.spread,
+    required this.change24hPct,
+    required this.source,
+    required this.marketStatus,
+    required this.connectionStatus,
+  });
+
+  bool get isConnected => connectionStatus == 'CONNECTED';
+
+  factory MarketTicker.fromJson(Map<String, dynamic> json) {
+    return MarketTicker(
+      symbol: json['symbol']?.toString() ?? 'XAUUSD',
+      bid: (json['bid'] as num?)?.toDouble() ?? 0,
+      ask: (json['ask'] as num?)?.toDouble() ?? 0,
+      last: (json['last'] as num?)?.toDouble() ?? 0,
+      spread: (json['spread'] as num?)?.toDouble() ?? 0,
+      change24hPct: (json['change24hPct'] as num?)?.toDouble(),
+      source: json['source']?.toString() ?? '',
+      marketStatus: json['marketStatus']?.toString() ?? 'UNAVAILABLE',
+      connectionStatus: json['connectionStatus']?.toString() ?? 'DISCONNECTED',
+    );
+  }
+}
+
+class Candle {
+  final int time;
+  final double open;
+  final double high;
+  final double low;
+  final double close;
+  final double volume;
+
+  Candle({
+    required this.time,
+    required this.open,
+    required this.high,
+    required this.low,
+    required this.close,
+    required this.volume,
+  });
+
+  factory Candle.fromJson(Map<String, dynamic> json) {
+    return Candle(
+      time: (json['time'] as num?)?.toInt() ?? 0,
+      open: (json['open'] as num?)?.toDouble() ?? 0,
+      high: (json['high'] as num?)?.toDouble() ?? 0,
+      low: (json['low'] as num?)?.toDouble() ?? 0,
+      close: (json['close'] as num?)?.toDouble() ?? 0,
+      volume: (json['volume'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+class IndicatorSeries {
+  final List<double?> ema9;
+  final List<double?> ema21;
+  final List<double?> ema50;
+  final List<double?> rsi14;
+  final List<double?> macdLine;
+  final List<double?> macdSignal;
+  final List<double?> macdHist;
+
+  IndicatorSeries({
+    required this.ema9,
+    required this.ema21,
+    required this.ema50,
+    required this.rsi14,
+    required this.macdLine,
+    required this.macdSignal,
+    required this.macdHist,
+  });
+
+  static List<double?> _parseList(dynamic raw) {
+    if (raw is! List) return [];
+    return raw.map((e) => e == null ? null : (e as num).toDouble()).toList();
+  }
+
+  factory IndicatorSeries.fromJson(Map<String, dynamic> json) {
+    return IndicatorSeries(
+      ema9: _parseList(json['ema9']),
+      ema21: _parseList(json['ema21']),
+      ema50: _parseList(json['ema50']),
+      rsi14: _parseList(json['rsi14']),
+      macdLine: _parseList(json['macdLine']),
+      macdSignal: _parseList(json['macdSignal']),
+      macdHist: _parseList(json['macdHist']),
+    );
+  }
+}
+
+class AiSignal {
+  final String symbol;
+  final String timeframe;
+  final String direction;
+  final String trend;
+  final List<double> supportLevels;
+  final List<double> resistanceLevels;
+  final String candlestickPattern;
+  final double rsi;
+  final double macdLine;
+  final double macdSignal;
+  final double macdHist;
+  final double ema9;
+  final double ema21;
+  final double ema50;
+  final double atr;
+  final String atrFilter;
+  final double entryPrice;
+  final double stopLoss;
+  final double takeProfit;
+  final double riskRewardRatio;
+  final int confidenceScore;
+  final List<String> reasons;
+  final String disclaimer;
+
+  AiSignal({
+    required this.symbol,
+    required this.timeframe,
+    required this.direction,
+    required this.trend,
+    required this.supportLevels,
+    required this.resistanceLevels,
+    required this.candlestickPattern,
+    required this.rsi,
+    required this.macdLine,
+    required this.macdSignal,
+    required this.macdHist,
+    required this.ema9,
+    required this.ema21,
+    required this.ema50,
+    required this.atr,
+    required this.atrFilter,
+    required this.entryPrice,
+    required this.stopLoss,
+    required this.takeProfit,
+    required this.riskRewardRatio,
+    required this.confidenceScore,
+    required this.reasons,
+    required this.disclaimer,
+  });
+
+  factory AiSignal.fromJson(Map<String, dynamic> json) {
+    final macd = (json['macd'] as Map<String, dynamic>?) ?? {};
+    return AiSignal(
+      symbol: json['symbol']?.toString() ?? 'XAUUSD',
+      timeframe: json['timeframe']?.toString() ?? 'M5',
+      direction: json['direction']?.toString() ?? 'NEUTRAL',
+      trend: json['trend']?.toString() ?? 'RANGING',
+      supportLevels: ((json['supportLevels'] as List?) ?? [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      resistanceLevels: ((json['resistanceLevels'] as List?) ?? [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      candlestickPattern: json['candlestickPattern']?.toString() ?? '',
+      rsi: (json['rsi'] as num?)?.toDouble() ?? 50,
+      macdLine: (macd['line'] as num?)?.toDouble() ?? 0,
+      macdSignal: (macd['signal'] as num?)?.toDouble() ?? 0,
+      macdHist: (macd['histogram'] as num?)?.toDouble() ?? 0,
+      ema9: (json['ema9'] as num?)?.toDouble() ?? 0,
+      ema21: (json['ema21'] as num?)?.toDouble() ?? 0,
+      ema50: (json['ema50'] as num?)?.toDouble() ?? 0,
+      atr: (json['atr'] as num?)?.toDouble() ?? 0,
+      atrFilter: json['atrFilter']?.toString() ?? 'OPTIMAL',
+      entryPrice: (json['entryPrice'] as num?)?.toDouble() ?? 0,
+      stopLoss: (json['stopLoss'] as num?)?.toDouble() ?? 0,
+      takeProfit: (json['takeProfit'] as num?)?.toDouble() ?? 0,
+      riskRewardRatio: (json['riskRewardRatio'] as num?)?.toDouble() ?? 2.0,
+      confidenceScore: (json['confidenceScore'] as num?)?.toInt() ?? 0,
+      reasons: ((json['reasons'] as List?) ?? []).map((e) => e.toString()).toList(),
+      disclaimer: json['disclaimer']?.toString() ?? '',
+    );
+  }
+}
+
+class TradeRecord {
+  final String id;
+  final String symbol;
+  final String side;
+  final double lotSize;
+  final double entryPrice;
+  final double? exitPrice;
+  final double stopLoss;
+  final double takeProfit;
+  final String status;
+  final String? closeReason;
+  final double pnlUsd;
+  final String openedAt;
+  final String? closedAt;
+
+  TradeRecord({
+    required this.id,
+    required this.symbol,
+    required this.side,
+    required this.lotSize,
+    required this.entryPrice,
+    this.exitPrice,
+    required this.stopLoss,
+    required this.takeProfit,
+    required this.status,
+    this.closeReason,
+    required this.pnlUsd,
+    required this.openedAt,
+    this.closedAt,
+  });
+
+  factory TradeRecord.fromJson(Map<String, dynamic> json) {
+    return TradeRecord(
+      id: json['id']?.toString() ?? '',
+      symbol: json['symbol']?.toString() ?? 'XAUUSD',
+      side: json['side']?.toString() ?? 'BUY',
+      lotSize: (json['lotSize'] as num?)?.toDouble() ?? 0.01,
+      entryPrice: (json['entryPrice'] as num?)?.toDouble() ?? 0,
+      exitPrice: (json['exitPrice'] as num?)?.toDouble(),
+      stopLoss: (json['stopLoss'] as num?)?.toDouble() ?? 0,
+      takeProfit: (json['takeProfit'] as num?)?.toDouble() ?? 0,
+      status: json['status']?.toString() ?? 'OPEN',
+      closeReason: json['closeReason']?.toString(),
+      pnlUsd: (json['pnlUsd'] as num?)?.toDouble() ?? 0,
+      openedAt: json['openedAt']?.toString() ?? '',
+      closedAt: json['closedAt']?.toString(),
+    );
+  }
+}
+
+class RiskSettings {
+  final double maxDailyLossUsd;
+  final double maxDrawdownPct;
+  final double riskPerTradePct;
+  final int maxOpenTrades;
+  final double dailyProfitTargetUsd;
+  final String sessionFilter;
+  final bool emergencyStopActive;
+  final bool autoTradeEnabled;
+  final int minAutoConfidence;
+  final double defaultLotSize;
+
+  RiskSettings({
+    required this.maxDailyLossUsd,
+    required this.maxDrawdownPct,
+    required this.riskPerTradePct,
+    required this.maxOpenTrades,
+    required this.dailyProfitTargetUsd,
+    required this.sessionFilter,
+    required this.emergencyStopActive,
+    required this.autoTradeEnabled,
+    required this.minAutoConfidence,
+    required this.defaultLotSize,
+  });
+
+  factory RiskSettings.fromJson(Map<String, dynamic> json) {
+    return RiskSettings(
+      maxDailyLossUsd: (json['maxDailyLossUsd'] as num?)?.toDouble() ?? 500,
+      maxDrawdownPct: (json['maxDrawdownPct'] as num?)?.toDouble() ?? 10,
+      riskPerTradePct: (json['riskPerTradePct'] as num?)?.toDouble() ?? 1.0,
+      maxOpenTrades: (json['maxOpenTrades'] as num?)?.toInt() ?? 3,
+      dailyProfitTargetUsd: (json['dailyProfitTargetUsd'] as num?)?.toDouble() ?? 1000,
+      sessionFilter: json['sessionFilter']?.toString() ?? 'ALL',
+      emergencyStopActive: json['emergencyStopActive'] == true,
+      autoTradeEnabled: json['autoTradeEnabled'] == true,
+      minAutoConfidence: (json['minAutoConfidence'] as num?)?.toInt() ?? 65,
+      defaultLotSize: (json['defaultLotSize'] as num?)?.toDouble() ?? 0.05,
+    );
+  }
+}
+
+class AccountSummary {
+  final double demoBalance;
+  final double equity;
+  final double dailyPnl;
+  final double totalProfit;
+  final int openTradesCount;
+  final int closedTradesCount;
+  final int winCount;
+  final int lossCount;
+  final double winRate;
+  final double currentDrawdownPct;
+  final String activeSession;
+
+  AccountSummary({
+    required this.demoBalance,
+    required this.equity,
+    required this.dailyPnl,
+    required this.totalProfit,
+    required this.openTradesCount,
+    required this.closedTradesCount,
+    required this.winCount,
+    required this.lossCount,
+    required this.winRate,
+    required this.currentDrawdownPct,
+    required this.activeSession,
+  });
+
+  factory AccountSummary.fromJson(Map<String, dynamic> json) {
+    return AccountSummary(
+      demoBalance: (json['demoBalance'] as num?)?.toDouble() ?? 0,
+      equity: (json['equity'] as num?)?.toDouble() ?? 0,
+      dailyPnl: (json['dailyPnl'] as num?)?.toDouble() ?? 0,
+      totalProfit: (json['totalProfit'] as num?)?.toDouble() ?? 0,
+      openTradesCount: (json['openTradesCount'] as num?)?.toInt() ?? 0,
+      closedTradesCount: (json['closedTradesCount'] as num?)?.toInt() ?? 0,
+      winCount: (json['winCount'] as num?)?.toInt() ?? 0,
+      lossCount: (json['lossCount'] as num?)?.toInt() ?? 0,
+      winRate: (json['winRate'] as num?)?.toDouble() ?? 0,
+      currentDrawdownPct: (json['currentDrawdownPct'] as num?)?.toDouble() ?? 0,
+      activeSession: json['activeSession']?.toString() ?? 'ALL',
+    );
+  }
+}
+EOF
+
+# === flutter_app/lib/services/api_client.dart ===
+cat <<'EOF' > flutter_app/lib/services/api_client.dart
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+class ApiException implements Exception {
+  final String message;
+  ApiException(this.message);
+  @override
+  String toString() => message;
+}
+
+class ApiClient {
+  static const String _defaultBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://ais-pre-ytm4wu3rb6ntgmjhaq5rry-90540889652.europe-west3.run.app',
+  );
+  static const String _tokenKey = 'ai_scalping_auth_token';
+  static const String _baseUrlPrefKey = 'ai_scalping_backend_url';
+
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
+  String? _cachedToken;
+  String _baseUrl = _defaultBaseUrl;
+
+  String get baseUrl => _baseUrl;
+
+  Future<void> init() async {
+    _cachedToken = await _secureStorage.read(key: _tokenKey);
+    final prefs = await SharedPreferences.getInstance();
+    final savedUrl = prefs.getString(_baseUrlPrefKey);
+    if (savedUrl != null && savedUrl.startsWith('https://')) {
+      _baseUrl = savedUrl;
+    }
+  }
+
+  Future<void> setBaseUrl(String nextUrl) async {
+    final trimmed = nextUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://10.0.2.2')) {
+      throw ApiException('Backend URL must use HTTPS (or http://10.0.2.2 for local emulator).');
+    }
+    _baseUrl = trimmed;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_baseUrlPrefKey, trimmed);
+  }
+
+  Future<void> setToken(String? token) async {
+    _cachedToken = token;
+    if (token == null) {
+      await _secureStorage.delete(key: _tokenKey);
+    } else {
+      await _secureStorage.write(key: _tokenKey, value: token);
+    }
+  }
+
+  String? get token => _cachedToken;
+
+  Future<Map<String, dynamic>> request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    final uri = Uri.parse('$_baseUrl$path');
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (_cachedToken != null) 'Authorization': 'Bearer $_cachedToken',
+    };
+
+    late http.Response res;
+    if (method == 'GET') {
+      res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 12));
+    } else if (method == 'POST') {
+      res = await http
+          .post(uri, headers: headers, body: jsonEncode(body ?? {}))
+          .timeout(const Duration(seconds: 12));
+    } else if (method == 'PUT') {
+      res = await http
+          .put(uri, headers: headers, body: jsonEncode(body ?? {}))
+          .timeout(const Duration(seconds: 12));
+    } else if (method == 'PATCH') {
+      res = await http
+          .patch(uri, headers: headers, body: jsonEncode(body ?? {}))
+          .timeout(const Duration(seconds: 12));
+    } else {
+      throw ApiException('Unsupported HTTP method');
+    }
+
+    final decoded = jsonDecode(res.body.isEmpty ? '{}' : res.body) as Map<String, dynamic>;
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw ApiException(decoded['error']?.toString() ?? 'Request failed (${res.statusCode})');
+    }
+    return decoded;
+  }
+}
+EOF
+
+# === flutter_app/lib/providers/trading_provider.dart ===
+cat <<'EOF' > flutter_app/lib/providers/trading_provider.dart
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import '../models/trading_models.dart';
+import '../services/api_client.dart';
+
+class TradingProvider extends ChangeNotifier {
+  final ApiClient api = ApiClient();
+
+  UserProfile? user;
+  String language = 'en';
+  String symbol = 'XAUUSD';
+  String timeframe = 'M5';
+
+  MarketTicker? activeTicker;
+  Map<String, MarketTicker> tickers = {};
+  List<Candle> candles = [];
+  IndicatorSeries? indicators;
+  AiSignal? signal;
+  String candleSource = '';
+
+  AccountSummary? account;
+  List<TradeRecord> openTrades = [];
+  List<TradeRecord> closedTrades = [];
+  RiskSettings? riskSettings;
+  Map<String, dynamic>? brokerStatus;
+
+  bool loading = false;
+  bool busy = false;
+  String? errorMessage;
+  String? statusMessage;
+  Timer? _pollTimer;
+
+  Future<void> initialize() async {
+    await api.init();
+    if (api.token != null) {
+      try {
+        final me = await api.request('GET', '/api/auth/me');
+        user = UserProfile.fromJson(me['user'] as Map<String, dynamic>);
+        language = user!.preferredLanguage;
+        await refreshAll();
+        _startPolling();
+      } catch (_) {
+        await api.setToken(null);
+      }
+    }
+    notifyListeners();
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (user != null) {
+        refreshAll();
+      }
+    });
+  }
+
+  void clearMessages() {
+    errorMessage = null;
+    statusMessage = null;
+    notifyListeners();
+  }
+
+  Future<bool> login(String email, String password) async {
+    loading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      final res = await api.request('POST', '/api/auth/login', body: {
+        'email': email.trim(),
+        'password': password,
+      });
+      await api.setToken(res['token']?.toString());
+      user = UserProfile.fromJson(res['user'] as Map<String, dynamic>);
+      language = user!.preferredLanguage;
+      await refreshAll();
+      _startPolling();
+      return true;
+    } catch (e) {
+      errorMessage = e.toString();
+      return false;
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> register(String name, String email, String password, double startingBalance) async {
+    loading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      final res = await api.request('POST', '/api/auth/register', body: {
+        'name': name.trim(),
+        'email': email.trim(),
+        'password': password,
+        'startingBalance': startingBalance,
+        'language': language,
+      });
+      await api.setToken(res['token']?.toString());
+      user = UserProfile.fromJson(res['user'] as Map<String, dynamic>);
+      await refreshAll();
+      _startPolling();
+      return true;
+    } catch (e) {
+      errorMessage = e.toString();
+      return false;
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> requestForgotPassword(String email) async {
+    loading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      final res = await api.request('POST', '/api/auth/forgot-password', body: {'email': email.trim()});
+      statusMessage = res['message']?.toString();
+      return res['previewRecoveryCode']?.toString();
+    } catch (e) {
+      errorMessage = e.toString();
+      return null;
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> confirmResetPassword(String email, String code, String newPassword) async {
+    loading = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      final res = await api.request('POST', '/api/auth/reset-password', body: {
+        'email': email.trim(),
+        'code': code.trim(),
+        'newPassword': newPassword,
+      });
+      statusMessage = res['message']?.toString();
+      return true;
+    } catch (e) {
+      errorMessage = e.toString();
+      return false;
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshAll() async {
+    if (user == null) return;
+    try {
+      final results = await Future.wait([
+        api.request('GET', '/api/market/snapshot?symbol=$symbol&timeframe=$timeframe'),
+        api.request('GET', '/api/trading/state'),
+      ]);
+
+      final snap = results[0];
+      activeTicker = MarketTicker.fromJson(snap['ticker'] as Map<String, dynamic>);
+      final rawTickers = (snap['tickers'] as Map<String, dynamic>?) ?? {};
+      tickers = {
+        for (final entry in rawTickers.entries)
+          entry.key: MarketTicker.fromJson(entry.value as Map<String, dynamic>)
+      };
+      candles = ((snap['candles'] as List?) ?? [])
+          .map((e) => Candle.fromJson(e as Map<String, dynamic>))
+          .toList();
+      indicators = snap['indicators'] != null
+          ? IndicatorSeries.fromJson(snap['indicators'] as Map<String, dynamic>)
+          : null;
+      signal = snap['signal'] != null
+          ? AiSignal.fromJson(snap['signal'] as Map<String, dynamic>)
+          : null;
+      candleSource = snap['candleSource']?.toString() ?? '';
+
+      final state = results[1];
+      account = AccountSummary.fromJson(state['account'] as Map<String, dynamic>);
+      openTrades = ((state['openTrades'] as List?) ?? [])
+          .map((e) => TradeRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+      closedTrades = ((state['closedTrades'] as List?) ?? [])
+          .map((e) => TradeRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+      riskSettings = RiskSettings.fromJson(state['riskSettings'] as Map<String, dynamic>);
+      brokerStatus = state['brokerStatus'] as Map<String, dynamic>?;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> setMarket(String nextSymbol) async {
+    symbol = nextSymbol;
+    notifyListeners();
+    try {
+      await api.request('PUT', '/api/risk', body: {'activeSymbol': nextSymbol});
+    } catch (_) {}
+    await refreshAll();
+  }
+
+  Future<void> setTimeframe(String nextTf) async {
+    timeframe = nextTf;
+    notifyListeners();
+    try {
+      await api.request('PUT', '/api/risk', body: {'activeTimeframe': nextTf});
+    } catch (_) {}
+    await refreshAll();
+  }
+
+  Future<void> executeOrder({
+    required String side,
+    required double lotSize,
+    required double stopLoss,
+    required double takeProfit,
+  }) async {
+    busy = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await api.request('POST', '/api/trading/order', body: {
+        'symbol': symbol,
+        'side': side,
+        'lotSize': lotSize,
+        'stopLoss': stopLoss,
+        'takeProfit': takeProfit,
+        'timeframe': timeframe,
+        'signalConfidence': signal?.confidenceScore,
+        'accountMode': 'DEMO',
+      });
+      if (user?.soundNotifications == true) {
+        await SystemSound.play(SystemSoundType.click);
+        await HapticFeedback.mediumImpact();
+      }
+      statusMessage = 'Demo $side $symbol ($lotSize lot) opened';
+      await refreshAll();
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> toggleAutoTrade(bool enabled) async {
+    busy = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await api.request('PUT', '/api/risk', body: {
+        'autoTradeEnabled': enabled,
+        'activeSymbol': symbol,
+        'activeTimeframe': timeframe,
+      });
+      statusMessage = enabled ? 'Auto Trading ON (Demo)' : 'Auto Trading OFF';
+      await refreshAll();
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> closeTrade(String id) async {
+    busy = true;
+    notifyListeners();
+    try {
+      await api.request('POST', '/api/trading/close/$id');
+      await refreshAll();
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> closeAllTrades() async {
+    busy = true;
+    notifyListeners();
+    try {
+      await api.request('POST', '/api/trading/close-all');
+      statusMessage = 'All open demo trades closed.';
+      await refreshAll();
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> emergencyStop() async {
+    busy = true;
+    notifyListeners();
+    try {
+      await api.request('POST', '/api/trading/emergency-stop');
+      if (user?.soundNotifications == true) {
+        await HapticFeedback.heavyImpact();
+      }
+      statusMessage = 'Emergency STOP activated.';
+      await refreshAll();
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> updateRisk(Map<String, dynamic> patch) async {
+    busy = true;
+    errorMessage = null;
+    notifyListeners();
+    try {
+      await api.request('PUT', '/api/risk', body: patch);
+      statusMessage = 'Risk rules saved.';
+      await refreshAll();
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> resetDemo(double amount, bool clearHistory) async {
+    busy = true;
+    notifyListeners();
+    try {
+      await api.request('POST', '/api/trading/demo-reset', body: {
+        'startingBalance': amount,
+        'clearHistory': clearHistory,
+      });
+      statusMessage = 'Demo wallet reset to \$${amount.toStringAsFixed(2)}';
+      await refreshAll();
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> authorizeBroker(bool authorize) async {
+    busy = true;
+    notifyListeners();
+    try {
+      await api.request('POST', '/api/broker/authorize', body: {'authorize': authorize});
+      await refreshAll();
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> updateProfile({
+    String? name,
+    String? preferredLanguage,
+    bool? soundNotifications,
+    bool? darkTheme,
+  }) async {
+    busy = true;
+    notifyListeners();
+    try {
+      final res = await api.request('PATCH', '/api/auth/profile', body: {
+        if (name != null) 'name': name,
+        if (preferredLanguage != null) 'preferredLanguage': preferredLanguage,
+        if (soundNotifications != null) 'soundNotifications': soundNotifications,
+        if (darkTheme != null) 'darkTheme': darkTheme,
+      });
+      user = UserProfile.fromJson(res['user'] as Map<String, dynamic>);
+      language = user!.preferredLanguage;
+      statusMessage = 'Profile updated.';
+    } catch (e) {
+      errorMessage = e.toString();
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  void setLocalLanguage(String lang) {
+    language = lang;
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    _pollTimer?.cancel();
+    try {
+      await api.request('POST', '/api/auth/logout');
+    } catch (_) {}
+    await api.setToken(null);
+    user = null;
+    account = null;
+    openTrades = [];
+    closedTrades = [];
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+}
+EOF
+
+# === flutter_app/lib/widgets/candlestick_chart.dart ===
+cat <<'EOF' > flutter_app/lib/widgets/candlestick_chart.dart
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import '../models/trading_models.dart';
+import '../theme/app_theme.dart';
+
+class CandlestickChartWidget extends StatelessWidget {
+  final String symbol;
+  final List<Candle> candles;
+  final IndicatorSeries? indicators;
+  final AiSignal? signal;
+  final List<TradeRecord> openTrades;
+
+  const CandlestickChartWidget({
+    super.key,
+    required this.symbol,
+    required this.candles,
+    required this.indicators,
+    required this.signal,
+    required this.openTrades,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 290,
+      decoration: BoxDecoration(
+        color: const Color(0xFF090A0E),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.gold.withOpacity(0.22)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: candles.length < 2
+          ? const Center(
+              child: Text(
+                'Waiting for live market candles...',
+                style: TextStyle(color: AppTheme.muted, fontSize: 13),
+              ),
+            )
+          : CustomPaint(
+              painter: _CandlestickPainter(
+                symbol: symbol,
+                candles: candles,
+                indicators: indicators,
+                signal: signal,
+                openTrades: openTrades,
+              ),
+              child: const SizedBox.expand(),
+            ),
+    );
+  }
+}
+
+class _CandlestickPainter extends CustomPainter {
+  final String symbol;
+  final List<Candle> candles;
+  final IndicatorSeries? indicators;
+  final AiSignal? signal;
+  final List<TradeRecord> openTrades;
+
+  _CandlestickPainter({
+    required this.symbol,
+    required this.candles,
+    required this.indicators,
+    required this.signal,
+    required this.openTrades,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final visibleCount = math.min(52, candles.length);
+    final startIdx = candles.length - visibleCount;
+    final visible = candles.sublist(startIdx);
+
+    const padLeft = 8.0;
+    const padRight = 56.0;
+    const padTop = 12.0;
+    final mainBottom = size.height * 0.76;
+    final rsiTop = mainBottom + 10;
+    final rsiBottom = size.height - 8;
+
+    final plotWidth = math.max(80.0, size.width - padLeft - padRight);
+    final plotHeight = mainBottom - padTop;
+
+    double minP = double.infinity;
+    double maxP = double.negativeInfinity;
+    for (final c in visible) {
+      minP = math.min(minP, c.low);
+      maxP = math.max(maxP, c.high);
+    }
+    if (signal != null && signal!.symbol == symbol) {
+      minP = math.min(minP, math.min(signal!.stopLoss, signal!.takeProfit));
+      maxP = math.max(maxP, math.max(signal!.stopLoss, signal!.takeProfit));
+    }
+    for (final tr in openTrades.where((t) => t.symbol == symbol)) {
+      minP = math.min(minP, math.min(tr.stopLoss, tr.takeProfit));
+      maxP = math.max(maxP, math.max(tr.stopLoss, tr.takeProfit));
+    }
+
+    final padRange = math.max(maxP - minP, 0.01) * 0.08;
+    minP -= padRange;
+    maxP += padRange;
+    final span = maxP - minP;
+
+    double priceToY(double p) => padTop + ((maxP - p) / span) * plotHeight;
+    final stepX = plotWidth / visible.length;
+    final bodyW = math.max(2.5, math.min(8.5, stepX * 0.62));
+
+    final gridPaint = Paint()
+      ..color = AppTheme.gold.withOpacity(0.08)
+      ..strokeWidth = 1;
+    for (int g = 0; g <= 3; g++) {
+      final price = minP + (span * g) / 3;
+      final y = priceToY(price);
+      canvas.drawLine(Offset(padLeft, y), Offset(size.width - padRight, y), gridPaint);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: price.toStringAsFixed(symbol == 'XAUUSD' ? 1 : 0),
+          style: const TextStyle(color: AppTheme.muted, fontSize: 9.5, fontFamily: 'monospace'),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(size.width - padRight + 5, y - 5));
+    }
+
+    for (int i = 0; i < visible.length; i++) {
+      final c = visible[i];
+      final x = padLeft + i * stepX + stepX / 2;
+      final bull = c.close >= c.open;
+      final color = bull ? AppTheme.emerald : AppTheme.crimson;
+      final paint = Paint()
+        ..color = color
+        ..strokeWidth = 1.2;
+
+      canvas.drawLine(Offset(x, priceToY(c.high)), Offset(x, priceToY(c.low)), paint);
+      final yOpen = priceToY(c.open);
+      final yClose = priceToY(c.close);
+      final rect = Rect.fromLTWH(
+        x - bodyW / 2,
+        math.min(yOpen, yClose),
+        bodyW,
+        math.max(1.5, (yClose - yOpen).abs()),
+      );
+      canvas.drawRect(rect, paint..style = PaintingStyle.fill);
+    }
+
+    if (indicators != null) {
+      void drawEma(List<double?> series, Color color) {
+        final path = Path();
+        bool started = false;
+        for (int i = 0; i < visible.length; i++) {
+          final idx = startIdx + i;
+          if (idx >= series.length) break;
+          final v = series[idx];
+          if (v == null) continue;
+          final x = padLeft + i * stepX + stepX / 2;
+          final y = priceToY(v);
+          if (!started) {
+            path.moveTo(x, y);
+            started = true;
+          } else {
+            path.lineTo(x, y);
+          }
+        }
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.3,
+        );
+      }
+
+      drawEma(indicators!.ema9, AppTheme.lightGold);
+      drawEma(indicators!.ema21, AppTheme.gold);
+      drawEma(indicators!.ema50, Colors.blueGrey.shade300);
+    }
+
+    void drawLevel(double price, String tag, Color color) {
+      final y = priceToY(price);
+      if (y < padTop || y > mainBottom) return;
+      canvas.drawLine(
+        Offset(padLeft, y),
+        Offset(size.width - padRight, y),
+        Paint()
+          ..color = color
+          ..strokeWidth = 1.2,
+      );
+      final tp = TextPainter(
+        text: TextSpan(
+          text: '$tag ${price.toStringAsFixed(symbol == 'XAUUSD' ? 1 : 0)}',
+          style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.bold),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(padLeft + 4, y - 11));
+    }
+
+    final activeTrades = openTrades.where((t) => t.symbol == symbol).toList();
+    if (activeTrades.isNotEmpty) {
+      drawLevel(activeTrades.first.entryPrice, 'ENT', AppTheme.lightGold);
+      drawLevel(activeTrades.first.stopLoss, 'SL', AppTheme.crimson);
+      drawLevel(activeTrades.first.takeProfit, 'TP', AppTheme.emerald);
+    } else if (signal != null && signal!.symbol == symbol) {
+      drawLevel(signal!.entryPrice, 'SIG', AppTheme.lightGold);
+      drawLevel(signal!.stopLoss, 'SL', AppTheme.crimson);
+      drawLevel(signal!.takeProfit, 'TP', AppTheme.emerald);
+    }
+
+    canvas.drawLine(
+      Offset(0, mainBottom + 4),
+      Offset(size.width, mainBottom + 4),
+      Paint()..color = AppTheme.gold.withOpacity(0.18),
+    );
+    if (indicators != null) {
+      final path = Path();
+      bool started = false;
+      final rsiH = rsiBottom - rsiTop;
+      for (int i = 0; i < visible.length; i++) {
+        final idx = startIdx + i;
+        if (idx >= indicators!.rsi14.length) break;
+        final r = indicators!.rsi14[idx];
+        if (r == null) continue;
+        final x = padLeft + i * stepX + stepX / 2;
+        final y = rsiTop + ((100 - r) / 100) * rsiH;
+        if (!started) {
+          path.moveTo(x, y);
+          started = true;
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = AppTheme.lightGold
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CandlestickPainter oldDelegate) => true;
+}
+EOF
+
+# === flutter_app/lib/screens/login_screen.dart ===
+cat <<'EOF' > flutter_app/lib/screens/login_screen.dart
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../l10n/app_strings.dart';
+import '../providers/trading_provider.dart';
+import '../theme/app_theme.dart';
+
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  String _mode = 'login';
+  bool _forgotConfirmStep = false;
+  bool _obscure = true;
+  String? _previewCode;
+
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  final _balanceCtrl = TextEditingController(text: '10000');
+  final _codeCtrl = TextEditingController();
+  final _newPassCtrl = TextEditingController();
+  final _serverCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _serverCtrl.text = context.read<TradingProvider>().api.baseUrl;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    _balanceCtrl.dispose();
+    _codeCtrl.dispose();
+    _newPassCtrl.dispose();
+    _serverCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final provider = context.read<TradingProvider>();
+    if (_serverCtrl.text.trim().isNotEmpty && _serverCtrl.text.trim() != provider.api.baseUrl) {
+      try {
+        await provider.api.setBaseUrl(_serverCtrl.text.trim());
+      } catch (e) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+        return;
+      }
+    }
+
+    if (_mode == 'login') {
+      await provider.login(_emailCtrl.text, _passCtrl.text);
+    } else if (_mode == 'register') {
+      final bal = double.tryParse(_balanceCtrl.text) ?? 10000;
+      await provider.register(_nameCtrl.text, _emailCtrl.text, _passCtrl.text, bal);
+    } else {
+      if (!_forgotConfirmStep) {
+        final code = await provider.requestForgotPassword(_emailCtrl.text);
+        if (mounted && provider.errorMessage == null) {
+          setState(() {
+            _forgotConfirmStep = true;
+            _previewCode = code;
+          });
+        }
+      } else {
+        final ok = await provider.confirmResetPassword(
+          _emailCtrl.text,
+          _codeCtrl.text,
+          _newPassCtrl.text,
+        );
+        if (ok && mounted) {
+          setState(() {
+            _mode = 'login';
+            _forgotConfirmStep = false;
+            _previewCode = null;
+          });
+        }
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.watch<TradingProvider>();
+    final lang = p.language;
+
+    return Scaffold(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'AI SCALPING BOT',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.lightGold,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'en', label: Text('EN')),
+                      ButtonSegment(value: 'om', label: Text('OM')),
+                    ],
+                    selected: {lang},
+                    onSelectionChanged: (s) => p.setLocalLanguage(s.first),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        _mode == 'login'
+                            ? AppStrings.get(lang, 'signIn')
+                            : _mode == 'register'
+                                ? AppStrings.get(lang, 'createAccount')
+                                : AppStrings.get(lang, 'resetPassword'),
+                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ChoiceChip(
+                              label: Text(AppStrings.get(lang, 'signIn')),
+                              selected: _mode == 'login',
+                              onSelected: (_) => setState(() {
+                                _mode = 'login';
+                                p.clearMessages();
+                              }),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ChoiceChip(
+                              label: Text(AppStrings.get(lang, 'createAccount')),
+                              selected: _mode == 'register',
+                              onSelected: (_) => setState(() {
+                                _mode = 'register';
+                                p.clearMessages();
+                              }),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      if (p.errorMessage != null)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade900.withOpacity(0.35),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(p.errorMessage!, style: const TextStyle(color: Colors.redAccent)),
+                        ),
+                      if (p.statusMessage != null)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.gold.withOpacity(0.15),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            _previewCode != null
+                                ? '${p.statusMessage}\nCode: $_previewCode'
+                                : p.statusMessage!,
+                            style: const TextStyle(color: AppTheme.lightGold),
+                          ),
+                        ),
+                      if (_mode == 'register') ...[
+                        TextField(
+                          controller: _nameCtrl,
+                          decoration: InputDecoration(labelText: AppStrings.get(lang, 'fullName')),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextField(
+                        controller: _emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: InputDecoration(labelText: AppStrings.get(lang, 'email')),
+                      ),
+                      const SizedBox(height: 12),
+                      if (_mode != 'forgot')
+                        TextField(
+                          controller: _passCtrl,
+                          obscureText: _obscure,
+                          decoration: InputDecoration(
+                            labelText: AppStrings.get(lang, 'password'),
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(() => _obscure = !_obscure),
+                              icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
+                            ),
+                          ),
+                        ),
+                      if (_mode == 'register') ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _balanceCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Demo Balance (USD)'),
+                        ),
+                      ],
+                      if (_mode == 'forgot' && _forgotConfirmStep) ...[
+                        TextField(
+                          controller: _codeCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: '6-Digit Recovery Code'),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _newPassCtrl,
+                          obscureText: true,
+                          decoration: const InputDecoration(labelText: 'New Password'),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _serverCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Backend API Server (HTTPS)',
+                          helperText: 'No broker secrets stored in APK',
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        height: 48,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.gold,
+                            foregroundColor: AppTheme.obsidian,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: p.loading ? null : _submit,
+                          child: Text(
+                            p.loading
+                                ? 'Please wait...'
+                                : _mode == 'login'
+                                    ? AppStrings.get(lang, 'signIn')
+                                    : _mode == 'register'
+                                        ? AppStrings.get(lang, 'createAccount')
+                                        : AppStrings.get(lang, 'resetPassword'),
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _mode = _mode == 'forgot' ? 'login' : 'forgot';
+                          _forgotConfirmStep = false;
+                          p.clearMessages();
+                        }),
+                        child: Text(
+                          _mode == 'forgot'
+                              ? AppStrings.get(lang, 'signIn')
+                              : AppStrings.get(lang, 'forgotPassword'),
+                          style: const TextStyle(color: AppTheme.gold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+EOF
+
+# === flutter_app/lib/screens/dashboard_screen.dart ===
+cat <<'EOF' > flutter_app/lib/screens/dashboard_screen.dart
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../l10n/app_strings.dart';
+import '../providers/trading_provider.dart';
+import '../theme/app_theme.dart';
+import '../widgets/candlestick_chart.dart';
+
+class DashboardScreen extends StatefulWidget {
+  const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  static const List<String> _timeframes = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
+  static const List<double> _lots = [0.01, 0.02, 0.05, 0.10, 0.20, 0.50, 1.00, 2.00, 5.00];
+
+  double _lotSize = 0.05;
+  bool _realModeSelected = false;
+  final _customLotCtrl = TextEditingController(text: '0.05');
+  final _slCtrl = TextEditingController();
+  final _tpCtrl = TextEditingController();
+  String? _lastSyncedSymbol;
+
+  @override
+  void dispose() {
+    _customLotCtrl.dispose();
+    _slCtrl.dispose();
+    _tpCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncSuggestedLevels(TradingProvider p) {
+    final sig = p.signal;
+    if (sig != null && (_lastSyncedSymbol != p.symbol || _slCtrl.text.isEmpty)) {
+      _lastSyncedSymbol = p.symbol;
+      _slCtrl.text = sig.stopLoss.toStringAsFixed(2);
+      _tpCtrl.text = sig.takeProfit.toStringAsFixed(2);
+    }
+  }
+
+  Future<void> _submitOrder(TradingProvider p, String side) async {
+    if (_realModeSelected) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Real trading is locked until a broker API is configured on the server.')),
+      );
+      return;
+    }
+    final ticker = p.activeTicker;
+    if (ticker == null || !ticker.isConnected) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Live market feed must be connected.')),
+      );
+      return;
+    }
+
+    final entry = side == 'BUY' ? ticker.ask : ticker.bid;
+    final dist = (p.signal?.atr ?? (p.symbol == 'XAUUSD' ? 2.2 : 120)) * 1.5;
+    double sl = double.tryParse(_slCtrl.text) ?? 0;
+    double tp = double.tryParse(_tpCtrl.text) ?? 0;
+
+    if (sl <= 0 || (side == 'BUY' && sl >= entry) || (side == 'SELL' && sl <= entry)) {
+      sl = side == 'BUY' ? entry - dist : entry + dist;
+      _slCtrl.text = sl.toStringAsFixed(2);
+    }
+    if (tp <= 0 || (side == 'BUY' && tp <= entry) || (side == 'SELL' && tp >= entry)) {
+      tp = side == 'BUY' ? entry + dist * 2 : entry - dist * 2;
+      _tpCtrl.text = tp.toStringAsFixed(2);
+    }
+
+    await p.executeOrder(side: side, lotSize: _lotSize, stopLoss: sl, takeProfit: tp);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.watch<TradingProvider>();
+    _syncSuggestedLevels(p);
+    final lang = p.language;
+    final acc = p.account;
+    final ticker = p.activeTicker;
+    final sig = p.signal;
+    final risk = p.riskSettings;
+
+    return RefreshIndicator(
+      color: AppTheme.gold,
+      onRefresh: p.refreshAll,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+        children: [
+          if (p.errorMessage != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.red.shade900.withOpacity(0.4),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(p.errorMessage!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+            ),
+          if (acc != null)
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              childAspectRatio: 2.35,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              children: [
+                _KpiCard(AppStrings.get(lang, 'balance'), '\$${acc.demoBalance.toStringAsFixed(2)}', AppTheme.ivory),
+                _KpiCard(AppStrings.get(lang, 'equity'), '\$${acc.equity.toStringAsFixed(2)}', AppTheme.lightGold),
+                _KpiCard(
+                  AppStrings.get(lang, 'dailyPnl'),
+                  '${acc.dailyPnl >= 0 ? '+' : ''}\$${acc.dailyPnl.toStringAsFixed(2)}',
+                  acc.dailyPnl >= 0 ? AppTheme.emerald : AppTheme.crimson,
+                ),
+                _KpiCard(
+                  AppStrings.get(lang, 'totalProfit'),
+                  '${acc.totalProfit >= 0 ? '+' : ''}\$${acc.totalProfit.toStringAsFixed(2)}',
+                  acc.totalProfit >= 0 ? AppTheme.emerald : AppTheme.crimson,
+                ),
+                _KpiCard(AppStrings.get(lang, 'openTrades'), '${acc.openTradesCount}', AppTheme.ivory),
+                _KpiCard(AppStrings.get(lang, 'winRate'), '${acc.winRate.toStringAsFixed(1)}%', AppTheme.lightGold),
+                _KpiCard(AppStrings.get(lang, 'market'), ticker?.marketStatus ?? '--', AppTheme.lightGold),
+                _KpiCard(
+                  AppStrings.get(lang, 'feed'),
+                  ticker?.isConnected == true ? AppStrings.get(lang, 'connected') : AppStrings.get(lang, 'disconnected'),
+                  ticker?.isConnected == true ? AppTheme.emerald : AppTheme.crimson,
+                ),
+              ],
+            ),
+          const SizedBox(height: 12),
+          Row(
+            children: ['XAUUSD', 'BTCUSD'].map((sym) {
+              final active = p.symbol == sym;
+              final itemTicker = p.tickers[sym];
+              return Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(right: sym == 'XAUUSD' ? 6 : 0, left: sym == 'BTCUSD' ? 6 : 0),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => p.setMarket(sym),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: active ? AppTheme.gold : AppTheme.carbon,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppTheme.gold.withOpacity(0.3)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            sym == 'XAUUSD' ? 'XAUUSD · Gold' : 'BTCUSD · Bitcoin',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: active ? AppTheme.obsidian : AppTheme.ivory,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            itemTicker?.isConnected == true ? '\$${itemTicker!.last.toStringAsFixed(2)}' : 'Offline',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.bold,
+                              color: active ? AppTheme.obsidian : AppTheme.lightGold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 10),
+          if (ticker != null && ticker.isConnected)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Bid ${ticker.bid.toStringAsFixed(2)}  ·  Ask ${ticker.ask.toStringAsFixed(2)}  ·  Spread ${ticker.spread.toStringAsFixed(2)}  ·  ${ticker.source}',
+                style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace', color: AppTheme.muted),
+              ),
+            ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _timeframes.map((tf) {
+                final selected = p.timeframe == tf;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(tf, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                    selected: selected,
+                    selectedColor: AppTheme.gold,
+                    labelStyle: TextStyle(color: selected ? AppTheme.obsidian : AppTheme.ivory),
+                    onSelected: (_) => p.setTimeframe(tf),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          CandlestickChartWidget(
+            symbol: p.symbol,
+            candles: p.candles,
+            indicators: p.indicators,
+            signal: sig,
+            openTrades: p.openTrades,
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: sig == null
+                  ? const Text('Analyzing live candles...', style: TextStyle(color: AppTheme.muted))
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  AppStrings.get(lang, 'aiSignal'),
+                                  style: const TextStyle(fontSize: 12, color: AppTheme.gold),
+                                ),
+                                Text(
+                                  sig.direction,
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.bold,
+                                    color: sig.direction == 'BUY'
+                                        ? AppTheme.emerald
+                                        : sig.direction == 'SELL'
+                                            ? AppTheme.crimson
+                                            : AppTheme.lightGold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                const Text('Confluence', style: TextStyle(fontSize: 11, color: AppTheme.muted)),
+                                Text(
+                                  '${sig.confidenceScore}/100',
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.lightGold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 18, color: Colors.white12),
+                        Text(
+                          'Trend: ${sig.trend}  ·  Pattern: ${sig.candlestickPattern}',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.ivory),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'RSI ${sig.rsi.toStringAsFixed(1)} · MACD ${sig.macdHist.toStringAsFixed(2)} · ATR ${sig.atr.toStringAsFixed(2)} (${sig.atrFilter})',
+                          style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace', color: AppTheme.muted),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'EMA9 ${sig.ema9.toStringAsFixed(1)} · EMA21 ${sig.ema21.toStringAsFixed(1)} · EMA50 ${sig.ema50.toStringAsFixed(1)}',
+                          style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace', color: AppTheme.muted),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Entry ${sig.entryPrice.toStringAsFixed(2)}  ·  SL ${sig.stopLoss.toStringAsFixed(2)}  ·  TP ${sig.takeProfit.toStringAsFixed(2)}  ·  R:R 1:${sig.riskRewardRatio.toStringAsFixed(1)}',
+                          style: const TextStyle(fontSize: 12, fontFamily: 'monospace', color: AppTheme.lightGold),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          sig.disclaimer,
+                          style: const TextStyle(fontSize: 10.5, color: AppTheme.muted),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SegmentedButton<bool>(
+                    segments: [
+                      ButtonSegment(value: false, label: Text(AppStrings.get(lang, 'demoMode'))),
+                      ButtonSegment(value: true, label: Text(AppStrings.get(lang, 'realMode'))),
+                    ],
+                    selected: {_realModeSelected},
+                    onSelectionChanged: (s) => setState(() => _realModeSelected = s.first),
+                  ),
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: AppTheme.emerald,
+                    title: Text(AppStrings.get(lang, 'autoTrading')),
+                    subtitle: Text(
+                      risk?.emergencyStopActive == true
+                          ? 'Blocked by Emergency STOP'
+                          : 'Simulated demo execution only',
+                      style: const TextStyle(fontSize: 11.5, color: AppTheme.muted),
+                    ),
+                    value: risk?.autoTradeEnabled ?? false,
+                    onChanged: (p.busy || risk?.emergencyStopActive == true || _realModeSelected)
+                        ? null
+                        : (val) => p.toggleAutoTrade(val),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Lot Size', style: TextStyle(fontSize: 12, color: AppTheme.gold)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _lots.map((l) {
+                      final active = (_lotSize - l).abs() < 0.001;
+                      return ChoiceChip(
+                        label: Text(l.toStringAsFixed(2), style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5)),
+                        selected: active,
+                        selectedColor: AppTheme.gold,
+                        labelStyle: TextStyle(color: active ? AppTheme.obsidian : AppTheme.ivory),
+                        onSelected: (_) => setState(() {
+                          _lotSize = l;
+                          _customLotCtrl.text = l.toStringAsFixed(2);
+                        }),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _customLotCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Custom Lot Size (0.01 - 10.00)'),
+                    onChanged: (val) {
+                      final parsed = double.tryParse(val);
+                      if (parsed != null && parsed >= 0.01 && parsed <= 10) {
+                        setState(() => _lotSize = parsed);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _slCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Stop Loss *'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _tpCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Take Profit'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 48,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.emerald,
+                              foregroundColor: AppTheme.obsidian,
+                            ),
+                            onPressed: p.busy ? null : () => _submitOrder(p, 'BUY'),
+                            child: Text(AppStrings.get(lang, 'manualBuy'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: SizedBox(
+                          height: 48,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.crimson,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: p.busy ? null : () => _submitOrder(p, 'SELL'),
+                            child: Text(AppStrings.get(lang, 'manualSell'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: p.busy || p.openTrades.isEmpty ? null : p.closeAllTrades,
+                          child: Text('${AppStrings.get(lang, 'closeAll')} (${p.openTrades.length})'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.redAccent,
+                            side: const BorderSide(color: Colors.redAccent),
+                          ),
+                          onPressed: p.busy ? null : p.emergencyStop,
+                          child: Text(AppStrings.get(lang, 'emergencyStop')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KpiCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color valueColor;
+
+  const _KpiCard(this.label, this.value, this.valueColor);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppTheme.carbon,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.gold.withOpacity(0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: AppTheme.muted), overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(fontSize: 14, fontFamily: 'monospace', fontWeight: FontWeight.bold, color: valueColor),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
+  }
+}
+EOF
+
+# === flutter_app/lib/screens/history_screen.dart ===
+cat <<'EOF' > flutter_app/lib/screens/history_screen.dart
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/trading_provider.dart';
+import '../theme/app_theme.dart';
+
+class HistoryScreen extends StatelessWidget {
+  const HistoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.watch<TradingProvider>();
+    final acc = p.account;
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        if (acc != null)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _StatCol('Win Rate', '${acc.winRate.toStringAsFixed(1)}%', AppTheme.lightGold),
+                  _StatCol('Wins', '${acc.winCount}', AppTheme.emerald),
+                  _StatCol('Losses', '${acc.lossCount}', AppTheme.crimson),
+                  _StatCol('Closed', '${acc.closedTradesCount}', AppTheme.ivory),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
+        const Text('Open Positions', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.lightGold)),
+        const SizedBox(height: 6),
+        if (p.openTrades.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No open demo positions.', style: TextStyle(color: AppTheme.muted)),
+            ),
+          )
+        else
+          ...p.openTrades.map((tr) {
+            return Card(
+              child: ListTile(
+                title: Text('${tr.side} ${tr.symbol} · ${tr.lotSize.toStringAsFixed(2)} lot'),
+                subtitle: Text(
+                  'Entry ${tr.entryPrice.toStringAsFixed(2)} · SL ${tr.stopLoss.toStringAsFixed(2)} · TP ${tr.takeProfit.toStringAsFixed(2)}',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                ),
+                trailing: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${tr.pnlUsd >= 0 ? '+' : ''}\$${tr.pnlUsd.toStringAsFixed(2)}',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.bold,
+                        color: tr.pnlUsd >= 0 ? AppTheme.emerald : AppTheme.crimson,
+                      ),
+                    ),
+                    InkWell(
+                      onTap: p.busy ? null : () => p.closeTrade(tr.id),
+                      child: const Text('Close', style: TextStyle(color: AppTheme.gold, fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        const SizedBox(height: 16),
+        const Text('Closed Trades', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.lightGold)),
+        const SizedBox(height: 6),
+        if (p.closedTrades.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No closed trades recorded yet.', style: TextStyle(color: AppTheme.muted)),
+            ),
+          )
+        else
+          ...p.closedTrades.map((tr) {
+            return Card(
+              child: ListTile(
+                title: Text('${tr.side} ${tr.symbol} · ${tr.lotSize.toStringAsFixed(2)} lot'),
+                subtitle: Text(
+                  'In ${tr.entryPrice.toStringAsFixed(2)} → Out ${(tr.exitPrice ?? tr.entryPrice).toStringAsFixed(2)} · ${tr.closeReason ?? ''}',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                ),
+                trailing: Text(
+                  '${tr.pnlUsd >= 0 ? '+' : ''}\$${tr.pnlUsd.toStringAsFixed(2)}',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.bold,
+                    color: tr.pnlUsd >= 0 ? AppTheme.emerald : AppTheme.crimson,
+                  ),
+                ),
+              ),
+            );
+          }),
+      ],
+    );
+  }
+}
+
+class _StatCol extends StatelessWidget {
+  final String title;
+  final String val;
+  final Color color;
+  const _StatCol(this.title, this.val, this.color);
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(title, style: const TextStyle(fontSize: 11, color: AppTheme.muted)),
+        const SizedBox(height: 3),
+        Text(val, style: TextStyle(fontSize: 16, fontFamily: 'monospace', fontWeight: FontWeight.bold, color: color)),
+      ],
+    );
+  }
+}
+EOF
+
+# === flutter_app/lib/screens/risk_broker_screen.dart ===
+cat <<'EOF' > flutter_app/lib/screens/risk_broker_screen.dart
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/trading_provider.dart';
+import '../theme/app_theme.dart';
+
+class RiskBrokerScreen extends StatefulWidget {
+  const RiskBrokerScreen({super.key});
+
+  @override
+  State<RiskBrokerScreen> createState() => _RiskBrokerScreenState();
+}
+
+class _RiskBrokerScreenState extends State<RiskBrokerScreen> {
+  final _dailyLossCtrl = TextEditingController();
+  final _drawdownCtrl = TextEditingController();
+  final _riskPctCtrl = TextEditingController();
+  final _maxTradesCtrl = TextEditingController();
+  final _profitTargetCtrl = TextEditingController();
+  String _sessionFilter = 'ALL';
+  bool _initialized = false;
+
+  @override
+  void dispose() {
+    _dailyLossCtrl.dispose();
+    _drawdownCtrl.dispose();
+    _riskPctCtrl.dispose();
+    _maxTradesCtrl.dispose();
+    _profitTargetCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.watch<TradingProvider>();
+    final risk = p.riskSettings;
+    final broker = p.brokerStatus;
+
+    if (risk != null && !_initialized) {
+      _initialized = true;
+      _dailyLossCtrl.text = risk.maxDailyLossUsd.toStringAsFixed(0);
+      _drawdownCtrl.text = risk.maxDrawdownPct.toStringAsFixed(1);
+      _riskPctCtrl.text = risk.riskPerTradePct.toStringAsFixed(1);
+      _maxTradesCtrl.text = risk.maxOpenTrades.toString();
+      _profitTargetCtrl.text = risk.dailyProfitTargetUsd.toStringAsFixed(0);
+      _sessionFilter = risk.sessionFilter;
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Risk Management & Capital Protection',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.lightGold),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _dailyLossCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Max Daily Loss (USD)'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _drawdownCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Max Account Drawdown (%)'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _riskPctCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Risk Per Trade (%)'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _maxTradesCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Max Open Trades'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _profitTargetCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Daily Profit Target (USD)'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: _sessionFilter,
+                  decoration: const InputDecoration(labelText: 'Trading Session Filter'),
+                  items: const [
+                    DropdownMenuItem(value: 'ALL', child: Text('All Sessions')),
+                    DropdownMenuItem(value: 'LONDON', child: Text('London Session')),
+                    DropdownMenuItem(value: 'NEW_YORK', child: Text('New York Session')),
+                    DropdownMenuItem(value: 'OVERLAP', child: Text('London / NY Overlap')),
+                    DropdownMenuItem(value: 'ASIAN', child: Text('Asian Session')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _sessionFilter = v);
+                  },
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.gold, foregroundColor: AppTheme.obsidian),
+                  onPressed: p.busy
+                      ? null
+                      : () => p.updateRisk({
+                            'maxDailyLossUsd': double.tryParse(_dailyLossCtrl.text) ?? 500,
+                            'maxDrawdownPct': double.tryParse(_drawdownCtrl.text) ?? 10,
+                            'riskPerTradePct': double.tryParse(_riskPctCtrl.text) ?? 1.0,
+                            'maxOpenTrades': int.tryParse(_maxTradesCtrl.text) ?? 3,
+                            'dailyProfitTargetUsd': double.tryParse(_profitTargetCtrl.text) ?? 1000,
+                            'sessionFilter': _sessionFilter,
+                          }),
+                  child: const Text('Save Risk Rules', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                if (risk?.emergencyStopActive == true) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: p.busy ? null : () => p.updateRisk({'emergencyStopActive': false}),
+                    child: const Text('Clear Emergency STOP'),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: p.busy ? null : () => p.resetDemo(10000, false),
+                  child: const Text('Reset Demo Balance (\$10,000)'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Broker Connection Architecture',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.lightGold),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  broker?['blockReason']?.toString() ??
+                      'Real trading remains disabled until a supported broker API is securely configured on the backend server.',
+                  style: const TextStyle(fontSize: 12.5, color: Colors.amberAccent),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  '· Broker API secrets are never stored in this Android APK.\n'
+                  '· Demo mode runs simulated trades against live market prices.\n'
+                  '· Supported brokers: OANDA v20, MetaApi Cloud, Coinbase Advanced.',
+                  style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Explicit Real-Trading Consent'),
+                  value: broker?['userAuthorizedReal'] == true,
+                  onChanged: p.busy ? null : (v) => p.authorizeBroker(v),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+EOF
+
+# === flutter_app/lib/screens/settings_screen.dart ===
+cat <<'EOF' > flutter_app/lib/screens/settings_screen.dart
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../l10n/app_strings.dart';
+import '../providers/trading_provider.dart';
+import '../theme/app_theme.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.watch<TradingProvider>();
+    final user = p.user;
+    final lang = p.language;
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        if (user != null)
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(
+                backgroundColor: AppTheme.gold,
+                foregroundColor: AppTheme.obsidian,
+                child: Icon(Icons.person),
+              ),
+              title: Text(user.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text(user.email, style: const TextStyle(color: AppTheme.muted)),
+            ),
+          ),
+        const SizedBox(height: 10),
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                title: const Text('Language / Afaan'),
+                trailing: DropdownButton<String>(
+                  value: lang,
+                  underline: const SizedBox.shrink(),
+                  items: const [
+                    DropdownMenuItem(value: 'en', child: Text('English')),
+                    DropdownMenuItem(value: 'om', child: Text('Afaan Oromo')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) p.updateProfile(preferredLanguage: v);
+                  },
+                ),
+              ),
+              SwitchListTile(
+                title: const Text('Sound & Haptic Alerts'),
+                value: user?.soundNotifications ?? true,
+                onChanged: (v) => p.updateProfile(soundNotifications: v),
+              ),
+              SwitchListTile(
+                title: const Text('Black & Gold Theme'),
+                value: user?.darkTheme ?? true,
+                onChanged: (v) => p.updateProfile(darkTheme: v),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          height: 48,
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.redAccent,
+              side: const BorderSide(color: Colors.redAccent),
+            ),
+            onPressed: p.logout,
+            icon: const Icon(Icons.logout),
+            label: Text(AppStrings.get(lang, 'logout')),
+          ),
+        ),
+      ],
+    );
+  }
+}
+EOF
+
+# === flutter_app/lib/main.dart ===
+cat <<'EOF' > flutter_app/lib/main.dart
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'l10n/app_strings.dart';
+import 'providers/trading_provider.dart';
+import 'screens/dashboard_screen.dart';
+import 'screens/history_screen.dart';
+import 'screens/login_screen.dart';
+import 'screens/risk_broker_screen.dart';
+import 'screens/settings_screen.dart';
+import 'theme/app_theme.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => TradingProvider()..initialize(),
+      child: const AiScalpingBotApp(),
+    ),
+  );
+}
+
+class AiScalpingBotApp extends StatelessWidget {
+  const AiScalpingBotApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'AI SCALPING BOT',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.buildDarkTheme(),
+      home: const _RootShell(),
+    );
+  }
+}
+
+class _RootShell extends StatefulWidget {
+  const _RootShell();
+
+  @override
+  State<_RootShell> createState() => _RootShellState();
+}
+
+class _RootShellState extends State<_RootShell> {
+  int _tabIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<TradingProvider>();
+    if (provider.user == null) {
+      return const LoginScreen();
+    }
+
+    final lang = provider.language;
+    const screens = [
+      DashboardScreen(),
+      HistoryScreen(),
+      RiskBrokerScreen(),
+      SettingsScreen(),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'AI SCALPING BOT',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppTheme.lightGold),
+        ),
+        actions: [
+          IconButton(
+            tooltip: AppStrings.get(lang, 'logout'),
+            icon: const Icon(Icons.logout, color: AppTheme.gold),
+            onPressed: provider.logout,
+          ),
+        ],
+      ),
+      body: IndexedStack(index: _tabIndex, children: screens),
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: const Color(0xFF090A0D),
+        indicatorColor: AppTheme.gold.withOpacity(0.22),
+        selectedIndex: _tabIndex,
+        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.candlestick_chart_outlined),
+            selectedIcon: const Icon(Icons.candlestick_chart, color: AppTheme.lightGold),
+            label: AppStrings.get(lang, 'terminal'),
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.history),
+            selectedIcon: const Icon(Icons.history, color: AppTheme.lightGold),
+            label: AppStrings.get(lang, 'history'),
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.shield_outlined),
+            selectedIcon: const Icon(Icons.shield, color: AppTheme.lightGold),
+            label: AppStrings.get(lang, 'riskApi'),
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.settings_outlined),
+            selectedIcon: const Icon(Icons.settings, color: AppTheme.lightGold),
+            label: AppStrings.get(lang, 'settings'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+EOF
+
+echo "AI SCALPING BOT Flutter + Android + GitHub Actions files created!"
